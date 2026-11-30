@@ -25,6 +25,7 @@ dev = [
 
 [project.scripts]
 factory = "app.main:run"
+mymirr = "app.mymirr.main:run"
 
 [project.optional-dependencies]
 transcribe = [

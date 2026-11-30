@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MY MIRR — COCOCHOI PRIVATE EDITION</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Pretendard", "Malgun Gothic", sans-serif; margin: 0; background: #faf8f5; color: #222; }
+    header { background: #fff; border-bottom: 1px solid #eee; }
+    header div { max-width: 760px; margin: 0 auto; padding: 16px 20px; font-weight: 700; letter-spacing: .02em; }
+    header small { font-weight: 400; color: #999; margin-left: 8px; }
+    main { max-width: 760px; margin: 32px auto; padding: 0 20px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    .card { background: #fff; border: 1px solid #eee; border-radius: 12px; padding: 20px 24px; margin-bottom: 16px; }
+    .notice { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; background: #e6f4ea; color: #1e6b34; }
+    .notice.err { background: #fdf0f0; color: #a12828; }
+    dl { display: grid; grid-template-columns: 120px 1fr; gap: 10px 12px; margin: 0; font-size: 15px; }
+    dt { color: #888; }
+    .muted { color: #888; font-size: 14px; line-height: 1.6; }
+    pre { white-space: pre-wrap; font-size: 13px; background: #f6f2ec; padding: 12px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <header><div>MY MIRR<small>COCOCHOI PRIVATE EDITION · {{ health.version }}</small></div></header>
+  <main>
+    <h1>블로그 글로 숏폼 만들기</h1>
+    <p class="muted">내 블로그 글과 사진으로 9:16 숏폼 MP4를 만드는 개인용 프로그램입니다.</p>
+
+    {% if health.checks.db == "정상" and health.checks.storage == "정상" %}
+      <div class="notice">✅ 프로그램 정상</div>
+    {% else %}
+      <div class="notice err">⚠ 확인이 필요한 항목이 있습니다. 아래 상태를 봐 주세요.</div>
+    {% endif %}
+
+    <div class="card">
+      <dl>
+        <dt>저장 폴더</dt><dd>{{ health.checks.storage }}</dd>
+        <dt>데이터베이스</dt><dd>{{ health.checks.db }} · {{ health.checks.db_file }}</dd>
+        <dt>FFmpeg</dt><dd>{{ health.checks.ffmpeg }}</dd>
+        <dt>내 블로그</dt><dd>{{ health.checks.blog_ids }}</dd>
+      </dl>
+      {% if not ffmpeg.installed %}<pre>{{ ffmpeg_guide }}</pre>{% endif %}
+    </div>
+
+    <p class="muted">다음 업데이트(M1-1)에서 블로그 URL 가져오기가 열립니다.</p>
+  </main>
+</body>
+</html>
