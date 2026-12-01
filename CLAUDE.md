@@ -42,6 +42,7 @@
 - `docs/blog/` — 블로그 키워드 발굴·평가·기획·성과 학습·수익원 연결 문서 (01~06)
 - `docs/traffic/TRAFFIC_INTELLIGENCE.md` — 검색·쇼츠 통합 유입 및 4대 수익원 분석
 - `docs/traffic/PUBLISHING_POLICY.md` — 플랫폼별 발행 주기(초기 4주)와 운영 원칙
+- `docs/clip/` — 네이버 클립 분석·블로그 키워드 전환·유입 연결 (주간 양식·4주 실험: `docs/traffic/WEEKLY_REPORT_TEMPLATE.md`, `EXPERIMENT_4WEEKS.md`)
 - `data/memo.md` — 대표가 본 키워드·링크·아이디어 메모 (트렌드 분석 때 반드시 참고)
 - `data/opportunities.csv` — 지금까지 추천한 주제 기록 (중복 추천 방지)
 - `data/performance.csv` — 발행한 콘텐츠 성과 기록
