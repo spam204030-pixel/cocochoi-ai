@@ -1,0 +1,2 @@
+post_id,day_after,recorded_at,views,views_status,inflow_base,search_inflow_pct,search_inflow_count,search_count_status,planned_kw_count,keyword_fit_pct,affiliate_clicks,affiliate_revenue,affiliate_status,note
+B-20261201-01,0,2026-12-01 16:55,15,실측,14,50.00,7,산출,3,42.86,,,측정불가,발행 약 3시간 후 기준선. 유입 분모 14(1건=7.14%)는 조회 15와 다름. 검색 7회=블로그검색_모바일 35.71%+PC 14.29%. 계획 키워드(유니클로 감사제/2탄) 3회 ÷ 7회
