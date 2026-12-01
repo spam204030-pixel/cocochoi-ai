@@ -4,7 +4,7 @@
 유입 검색어는 `data/blog_search_terms.csv`, 수익은 `data/revenue_performance.csv`에 쌓는다.
 
 ## 1. 기록 시점
-발행 후 **1일 · 3일 · 7일 · 14일**. 같은 글에 시점마다 한 줄씩 추가한다 (덮어쓰지 않음).
+발행 후 **1일 · 3일 · 7일 · 14일 · 30일** (30일 기준은 `docs/traffic/PUBLISHING_POLICY.md` 5장). 같은 글에 시점마다 한 줄씩 추가한다 (덮어쓰지 않음).
 
 ## 2. 지표 (각각 따로 평가)
 
