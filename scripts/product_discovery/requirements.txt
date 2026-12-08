@@ -1,0 +1,5 @@
+# 상품 발굴 시스템에 필요한 라이브러리
+# 설치: python -m pip install -r scripts/product_discovery/requirements.txt
+requests>=2.31
+python-dotenv>=1.0
+pyyaml>=6.0

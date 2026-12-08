@@ -17,7 +17,7 @@
 1. 쿠팡파트너스 (상품 링크 → 구매 → 수수료)
 2. 네이버 블로그 애드포스트 (검색 유입 → 광고 수익)
 3. 유튜브 성장 → 이후 유튜브 쇼핑 제휴 프로그램(쿠팡·퀸잇 등 상품 태그), 광고, 협찬
-※ 현재 자체 상품 판매는 하지 않는다.
+※ 자체 상품 판매는 소액 사입 테스트(초기 30만 원)로만 진행한다. 자동 사입·자동 상품 등록은 하지 않고, 구매·판매 결정은 대표가 승인한다 (`docs/product_discovery/`).
 
 ## 반드시 지킬 규칙
 1. 쿠팡 링크가 들어가는 모든 글·캡션 맨 위에 대가성 문구를 넣는다:
@@ -43,6 +43,8 @@
 - `docs/traffic/TRAFFIC_INTELLIGENCE.md` — 검색·쇼츠 통합 유입 및 4대 수익원 분석
 - `docs/traffic/PUBLISHING_POLICY.md` — 플랫폼별 발행 주기(초기 4주)와 운영 원칙
 - `docs/clip/` — 네이버 클립 분석·블로그 키워드 전환·유입 연결 (주간 양식·4주 실험: `docs/traffic/WEEKLY_REPORT_TEMPLATE.md`, `EXPERIMENT_4WEEKS.md`)
+- `docs/product_discovery/` — 상품 발굴 시스템 기준 문서 (지시문 수정본이 최종 기준, 1단계 설계안)
+- `config/product_scoring.yaml`, `scripts/product_discovery/`, `data/product_discovery/`, `reports/product_discovery/` — 상품 발굴 시스템 (설정·코드·데이터·보고서)
 - `data/memo.md` — 대표가 본 키워드·링크·아이디어 메모 (트렌드 분석 때 반드시 참고)
 - `data/opportunities.csv` — 지금까지 추천한 주제 기록 (중복 추천 방지)
 - `data/performance.csv` — 발행한 콘텐츠 성과 기록
