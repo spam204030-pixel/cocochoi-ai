@@ -37,7 +37,7 @@ MANUAL_COLS = ["keyword_id", "product_id", "키워드", "추가일",
                "코디3가지이상(Y/N)", "쇼츠한편설명(Y/N)", "선물시즌연결(Y/N)", "메모"]
 FIRST_COLS = ["1차순위", "동점", "keyword_id", "product_id", "키워드", "구분", "기준키워드", "자동점수(/45)",
               "검색수요(/20)", "구매의도(/10)", "경쟁강도(/15)", "총검색량", "경쟁정도", "모바일클릭률(%)",
-              "검색량증감률(%)_참고", "근거", "상태"]
+              "검색량증감률(%)_참고", "근거", "상태", "검색의도"]
 
 
 def new_report_paths(day: str, kind: str) -> tuple[Path, Path]:
@@ -107,9 +107,34 @@ def strip_false(kw: str, word: str, false_matches: dict) -> str:
     return kw
 
 
+INTENT_INFO, INTENT_MIXED, INTENT_BUY = "정보형", "복합형", "구매형"
+
+
+def classify_intent(kw: str, cfg: dict) -> tuple[str, list[str]]:
+    """검색 의도 분류. (의도, 근거 단어들)
+    - 정보형: 방법을 찾는 검색 (매는법·세탁·사이즈 …) → 상품 후보에서 빼고 콘텐츠 후보로
+    - 복합형: 정보 단어 + 구매 문맥, 또는 추천·비교처럼 둘 다 가능한 단어 → 상품 후보에 남고 콘텐츠 후보에도 들어감
+    - 구매형: 그 밖
+    """
+    ik = cfg.get("info_keywords") or {}
+    fm = ik.get("false_matches") or {}
+    strong = [w for w in ik.get("words", []) if w in strip_false(kw, w, fm)]
+    strong = [w for w in strong if not any(w != o and w in o for o in strong)]   # 매는법·는법 → 매는법만
+    amb = [w for w in ik.get("ambiguous", []) if w in kw]
+    buy_ctx = [w for w in ik.get("purchase_context", []) if w in kw]
+    info_ctx = [w for w in ik.get("info_context", []) if w in kw]
+    if strong:
+        return (INTENT_MIXED, strong + buy_ctx) if buy_ctx else (INTENT_INFO, strong)
+    if amb:
+        if info_ctx and not buy_ctx:
+            return INTENT_INFO, amb + info_ctx
+        return INTENT_MIXED, amb + buy_ctx
+    return INTENT_BUY, []
+
+
 def is_info(kw: str, cfg: dict) -> bool:
-    """방법을 찾는 정보형 검색어인지 (블로그 주제용으로 따로 모음)."""
-    return any(w in kw for w in (cfg.get("info_keywords") or {}).get("words", []))
+    """상품 후보에서 뺄 정보형 검색어인지."""
+    return classify_intent(kw, cfg)[0] == INTENT_INFO
 
 
 def score_intent(row: dict, cfg: dict):
@@ -196,7 +221,8 @@ def first(day: str) -> dict:
                "경쟁정도": row.get("경쟁정도", UNKNOWN), "모바일클릭률(%)": row.get("모바일클릭률(%)", UNKNOWN),
                "검색량증감률(%)_참고": h["증감률(%)"] if h else "이력 없음"}
         out.update(evaluate(row, cfg))
-        if is_info(kw, cfg):
+        out["검색의도"] = classify_intent(kw, cfg)[0]
+        if out["검색의도"] == INTENT_INFO:
             out["상태"], out["1차순위"], out["동점"] = INFO, INFO, ""
             info.append(out)
         else:
