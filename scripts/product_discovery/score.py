@@ -9,7 +9,7 @@ first (1차): 자동 45점(검색 수요 20 + 구매 의도 10 + 경쟁 강도 1
   - 값이 '미확인'인 항목은 0점으로 치지 않고 '평가 보류'로 따로 표시 (순위에서 제외)
   - 동점은 같은 순위(공동 n위). 10위가 동점이면 동점 후보를 모두 포함
   - 점수마다 근거를 함께 기록
-  - 결과: reports/product_discovery/날짜_1차.md / .csv
+  - 결과: reports/product_discovery/날짜_1차.md / .csv (같은 날 다시 만들면 _v2, _v3 … 로 새로 만들고 덮어쓰지 않음)
   - 수동 입력 양식: data/product_discovery/manual_input.csv
       · 처음이면 새로 만들고, 이미 있으면 대표가 적은 줄은 한 글자도 건드리지 않고 새 후보 줄만 뒤에 추가
   - 1차 순위는 '후보 순위'일 뿐 최종 순위가 아니다. 최종(수동 55점 포함)은 final 단계에서 계산.
@@ -36,6 +36,29 @@ MANUAL_COLS = ["keyword_id", "product_id", "키워드", "추가일",
 FIRST_COLS = ["1차순위", "동점", "keyword_id", "product_id", "키워드", "구분", "기준키워드", "자동점수(/45)",
               "검색수요(/20)", "구매의도(/10)", "경쟁강도(/15)", "총검색량", "경쟁정도", "모바일클릭률(%)",
               "검색량증감률(%)_참고", "근거", "상태"]
+
+
+def new_report_paths(day: str, kind: str) -> tuple[Path, Path]:
+    """보고서는 덮어쓰지 않는다. 같은 날 다시 만들면 날짜_1차_v2, _v3 … 로 새로 만든다."""
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        stem = f"{day}_{kind}" + ("" if n == 1 else f"_v{n}")
+        md, cs = REPORTS / f"{stem}.md", REPORTS / f"{stem}.csv"
+        if not md.exists() and not cs.exists():
+            return md, cs
+        n += 1
+
+
+def latest_report_csv(day: str, kind: str, reports: Path | None = None) -> Path | None:
+    """그 날짜의 가장 최근 판(v 숫자가 가장 큰 것) CSV. 없으면 None."""
+    base = reports or REPORTS
+    found = [(1, base / f"{day}_{kind}.csv")] if (base / f"{day}_{kind}.csv").exists() else []
+    for p in base.glob(f"{day}_{kind}_v*.csv"):
+        v = p.stem.rsplit("_v", 1)[-1]
+        if v.isdigit():
+            found.append((int(v), p))
+    return max(found)[1] if found else None
 
 
 def load_config() -> dict:
@@ -165,13 +188,11 @@ def first(day: str) -> dict:
     for r in held:
         r["1차순위"], r["동점"] = HOLD, ""
 
-    REPORTS.mkdir(parents=True, exist_ok=True)
-    csv_path = REPORTS / f"{day}_1차.csv"
+    md_path, csv_path = new_report_paths(day, "1차")
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=FIRST_COLS)
         w.writeheader()
         w.writerows(scored + held)
-    md_path = REPORTS / f"{day}_1차.md"
     md_path.write_text(render_md(day, cfg, top, scored, held), encoding="utf-8")
 
     added, kept = update_manual(top, day)
@@ -347,10 +368,10 @@ def judge(auto: dict, man: dict, cfg: dict) -> dict:
 
 def final(day: str) -> dict:
     cfg = load_config()
-    first_path = REPORTS / f"{day}_1차.csv"
-    rows = read_csv(first_path)
+    first_path = latest_report_csv(day, "1차")
+    rows = read_csv(first_path) if first_path else []
     if not rows:
-        sys.exit(f"[오류] {first_path.relative_to(ROOT)} 가 없습니다. 먼저 score.py first 를 실행하세요.")
+        sys.exit(f"[오류] reports/product_discovery/{day}_1차.csv 가 없습니다. 먼저 score.py first 를 실행하세요.")
     scored = [r for r in rows if r["상태"] == "평가 완료"]
     for r in scored:
         r["1차순위"], r["자동점수(/45)"] = int(r["1차순위"]), int(r["자동점수(/45)"])
@@ -403,13 +424,11 @@ def final(day: str) -> dict:
 
     order = sorted(out, key=lambda o: (o["최종점수(/100)"] == PENDING,
                                       -(o["최종점수(/100)"] if o["최종점수(/100)"] != PENDING else 0), o["1차순위"]))
-    REPORTS.mkdir(parents=True, exist_ok=True)
-    csv_path = REPORTS / f"{day}_최종.csv"
+    md_path, csv_path = new_report_paths(day, "최종")
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=FINAL_COLS)
         w.writeheader()
         w.writerows(order)
-    md_path = REPORTS / f"{day}_최종.md"
     md_path.write_text(render_final_md(day, cfg, order), encoding="utf-8")
     confirmed = sum(o["최종점수(/100)"] != PENDING for o in out)
     return {"total": len(out), "confirmed": confirmed, "buy": len(buys),

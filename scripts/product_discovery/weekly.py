@@ -5,7 +5,7 @@
     ... weekly.py --date 2026-12-08
 
 읽는 파일 (모두 읽기만 함):
-  reports/product_discovery/날짜_1차.csv, 날짜_최종.csv (최종이 없으면 1차만으로 작성)
+  reports/product_discovery/날짜_1차.csv, 날짜_최종.csv — 같은 날 여러 판이면 가장 최근 판 (최종이 없으면 1차만으로 작성)
   data/product_discovery/history.csv, keywords.csv, manual_input.csv
   data/product_discovery/price_check.csv  대표가 네이버 쇼핑에서 본 경쟁 가격·리뷰 (없으면 빈 양식만 만들어 줌)
   data/product_discovery/test_status.csv  대표가 적는 사입 승인·판매 테스트 상태 (없으면 빈 양식만 만들어 줌)
@@ -30,6 +30,9 @@ from datetime import date
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from score import latest_report_csv  # noqa: E402  (같은 날짜의 가장 최근 판 보고서를 읽음)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG = ROOT / "config" / "product_scoring.yaml"
@@ -105,10 +108,11 @@ def content_ideas(kw: str, cfg: dict, manual: dict | None) -> str:
 def build(day: str) -> dict:
     cfg = load_config()
     wr = cfg["weekly_report"]
-    first = read_csv(REPORTS / f"{day}_1차.csv")
+    fp, lp = latest_report_csv(day, "1차", REPORTS), latest_report_csv(day, "최종", REPORTS)
+    first = read_csv(fp) if fp else []
     if not first:
         sys.exit(f"[오류] reports/product_discovery/{day}_1차.csv 가 없습니다. 먼저 score.py first 를 실행하세요.")
-    final_rows = read_csv(REPORTS / f"{day}_최종.csv")
+    final_rows = read_csv(lp) if lp else []
     final = {r["keyword_id"] or r["키워드"]: r for r in final_rows}
     history = read_csv(DATA / "history.csv")
     kw_first = {k["keyword_id"]: k["최초조사일"] for k in read_csv(DATA / "keywords.csv")}
