@@ -204,3 +204,10 @@ season_estimate:
   prep_weeks_default: 1      # 소싱 방식 미확인 시 '기본값' 1주 (보고서에 기본값 사용 표시)
   prep_weeks_domestic: 1     # 국내 도매 즉시 출고
   prep_input_required: [중국도매, 주문제작]   # 이 방식은 sourcing_plan.csv 에 준비기간(주) 입력 필요
+
+# ------------------------------------------------------------------ 2단계: 일일 점검 (검색 관심도 변화 — 판매량 아님)
+daily_check:
+  surge_pct: 30              # 전주 대비 +30% 이상 → 급상승
+  drop_pct: -30              # 전주 대비 -30% 이하 → 급하락
+  low_signal_ratio: 5        # 두 주 모두 이 값 미만이면 '관심도 낮음(신뢰 주의)' → 급변 목록에서 제외
+  max_content_keywords: 15   # 함께 점검할 정보형·복합형 콘텐츠 키워드 최대 수
