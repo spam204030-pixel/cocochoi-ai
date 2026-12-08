@@ -229,11 +229,239 @@ def render_md(day: str, cfg: dict, top: list[dict], scored: list[dict], held: li
     return "\n".join(L)
 
 
+# ================================================================== final (최종)
+# 원칙
+#  - 자동 45점 + 수동 55점(마진 20 · 판매 기간 10 · 소싱 10 · 콘텐츠 15) = 100점
+#  - 수동 항목이 하나라도 비었거나 비용이 미확인이면 최종 점수·판정을 확정하지 않는다 ('미확정')
+#  - 비용 미확인이면 마진율·순이익을 확정값으로 쓰지 않는다 (단순 차익률만 '참고'로 표시)
+#  - 사입 판정과 제휴 판정은 따로 한다. 사입이 보류돼도 제휴 판정은 그대로 진행
+#  - 초도 수량은 사입 검토 후보가 확정되고 공급가가 있을 때만 '제안'. 구매 승인은 언제나 대표
+#  - manual_input.csv 는 읽기만 한다
+
+FINAL_COLS = ["keyword_id", "product_id", "키워드", "1차순위", "자동점수(/45)",
+              "마진(/20)", "판매기간(/10)", "소싱(/10)", "콘텐츠(/15)", "수동점수(/55)", "최종점수(/100)", "최종판정",
+              "사입판정", "제휴판정", "초도수량제안", "판매가(원)", "공급가(원)", "실질마진율", "예상순이익(원/개)",
+              "단순차익률_참고(비용미반영)", "누락·확인필요", "근거"]
+PENDING = "미확정"
+YES, NO = {"Y", "O", "예"}, {"N", "X", "아니오"}
+
+
+def parse_manual(m: dict | None, cfg: dict) -> dict:
+    """수동 입력 한 줄을 읽어 항목별 점수(또는 None)와 누락 목록을 만든다."""
+    miss, why, out = [], [], {}
+    m = m or {}
+
+    def money(col):
+        v = num(m.get(col))
+        if v is None or v <= 0:
+            miss.append(f"{col} 입력 필요")
+            return None
+        return v
+
+    out["price"], out["cost"] = money("판매가(원)"), money("공급가(원)")
+
+    weeks = num(m.get("판매가능주수"))
+    if weeks is None or weeks < 0:
+        miss.append("판매가능주수 입력 필요")
+        out["season"] = None
+    else:
+        b = band_score(weeks, cfg["season_bands"], "min_weeks")
+        out["season"] = b["score"]
+        why.append(f"판매 기간 {b['score']}점 ({weeks:g}주)")
+
+    src_col = "소싱(입고리오더가능/입고만가능/불확실)"
+    src = (m.get(src_col) or "").replace(" ", "")
+    if src in cfg["sourcing_scores"]:
+        out["sourcing"] = cfg["sourcing_scores"][src]
+        why.append(f"소싱 {out['sourcing']}점 ({src})")
+    else:
+        out["sourcing"] = None
+        miss.append("소싱 입력 필요(입고리오더가능/입고만가능/불확실)" if not src else f"소싱 값 확인 필요('{src}')")
+
+    checks, bad = 0, []
+    for col in ["코디3가지이상(Y/N)", "쇼츠한편설명(Y/N)", "선물시즌연결(Y/N)"]:
+        v = (m.get(col) or "").strip().upper()
+        if v in YES:
+            checks += 1
+        elif v not in NO:
+            bad.append(col.split("(")[0])
+    if bad:
+        out["content"] = None
+        miss.append(f"콘텐츠 체크 입력 필요({', '.join(bad)})")
+    else:
+        out["content"] = checks * cfg["content_checks"]["score_per_check"]
+        why.append(f"콘텐츠 {out['content']}점 (체크 {checks}개)")
+
+    # 마진: 비용 4개 + 판매가·공급가가 모두 있어야 계산
+    costs = cfg["costs"]
+    unknown_costs = [k for k, v in costs.items() if v is None]
+    out["margin"] = out["margin_rate"] = out["profit"] = None
+    out["gross_ref"] = None
+    if out["price"] and out["cost"]:
+        out["gross_ref"] = (out["price"] - out["cost"]) / out["price"]
+    if unknown_costs:
+        miss.append(f"비용 미확인 {len(unknown_costs)}개({', '.join(unknown_costs)}) → 마진 계산 불가")
+    elif out["price"] and out["cost"]:
+        p = out["price"]
+        profit = (p - out["cost"] - p * costs["platform_fee_rate"] - costs["shipping_won"]
+                  - costs["packaging_won"] - p * costs["return_defect_rate"])
+        rate = profit / p
+        out["profit"], out["margin_rate"] = round(profit), rate
+        b = band_score(rate, cfg["margin_bands"]) if rate >= 0 else None
+        out["margin"] = b["score"] if b else 0
+        why.insert(0, f"마진 {out['margin']}점 (실질 마진율 {rate:.1%}{', 역마진' if rate < 0 else ''})")
+    return {"scores": out, "missing": miss, "why": why}
+
+
+def judge(auto: dict, man: dict, cfg: dict) -> dict:
+    s, miss = man["scores"], man["missing"]
+    manual_parts = [s["margin"], s["season"], s["sourcing"], s["content"]]
+    complete = not miss and all(x is not None for x in manual_parts)
+    manual_total = sum(manual_parts) if complete else None
+    final = auto["auto"] + manual_total if complete else None
+
+    verdict = next(b["label"] for b in cfg["verdict_bands"] if final >= b["min"]) if complete else "판정 보류"
+
+    # 사입 판정 (대표 승인 전 단계까지만)
+    rr = cfg["route_rules"]
+    if s["margin"] is None or s["sourcing"] is None:
+        buy = "사입 판단 보류 (" + ("비용·마진 미확인" if s["margin"] is None else "소싱 미입력") + ")"
+    elif not complete:
+        buy = "사입 판단 보류 (수동 입력 미완료)"
+    elif s["margin"] + s["sourcing"] >= rr["buy_candidate"]["margin_plus_sourcing_min"] and final >= 70:
+        buy = "사입 검토 후보 — 대표 승인 필요"
+    else:
+        buy = f"사입 비추천 (마진+소싱 {s['margin'] + s['sourcing']}점, 최종 {final}점)"
+
+    # 제휴 판정: 사입과 별개. 마진을 몰라도 수요·의도로 판단 가능
+    ac = rr["affiliate_candidate"]
+    di = auto["demand"] + auto["intent"]
+    weak_buy = (s["margin"] is not None and s["margin"] < ac["margin_below"]) or \
+               (s["sourcing"] is not None and s["sourcing"] < ac["sourcing_below"])
+    if di >= ac["demand_plus_intent_min"]:
+        aff = "제휴 우선 후보 (사입 조건 약함)" if weak_buy else "제휴 콘텐츠 후보"
+    else:
+        aff = f"제휴 약함 (수요+의도 {di}점 < {ac['demand_plus_intent_min']})"
+    return {"complete": complete, "manual": manual_total, "final": final, "verdict": verdict, "buy": buy, "aff": aff}
+
+
+def final(day: str) -> dict:
+    cfg = load_config()
+    first_path = REPORTS / f"{day}_1차.csv"
+    rows = read_csv(first_path)
+    if not rows:
+        sys.exit(f"[오류] {first_path.relative_to(ROOT)} 가 없습니다. 먼저 score.py first 를 실행하세요.")
+    scored = [r for r in rows if r["상태"] == "평가 완료"]
+    for r in scored:
+        r["1차순위"], r["자동점수(/45)"] = int(r["1차순위"]), int(r["자동점수(/45)"])
+    scored.sort(key=lambda r: r["1차순위"])
+    cands = top_n(scored, cfg["first_round_top_n"])
+
+    manual = {}
+    for m in read_csv(DATA / "manual_input.csv"):
+        manual[m.get("keyword_id") or m.get("키워드")] = m
+
+    out = []
+    for r in cands:
+        auto = {"auto": r["자동점수(/45)"], "demand": int(r["검색수요(/20)"]), "intent": int(r["구매의도(/10)"])}
+        m = manual.get(r["keyword_id"] or r["키워드"])
+        man = parse_manual(m, cfg)
+        if m is None:
+            man["missing"].insert(0, "manual_input.csv 에 줄 없음")
+        j = judge(auto, man, cfg)
+        s = man["scores"]
+
+        def show(v):
+            return PENDING if v is None else v
+
+        out.append({
+            "keyword_id": r["keyword_id"], "product_id": r["product_id"], "키워드": r["키워드"], "1차순위": r["1차순위"],
+            "자동점수(/45)": auto["auto"], "마진(/20)": show(s["margin"]), "판매기간(/10)": show(s["season"]),
+            "소싱(/10)": show(s["sourcing"]), "콘텐츠(/15)": show(s["content"]), "수동점수(/55)": show(j["manual"]),
+            "최종점수(/100)": show(j["final"]), "최종판정": j["verdict"], "사입판정": j["buy"], "제휴판정": j["aff"],
+            "초도수량제안": "", "판매가(원)": show(s["price"]), "공급가(원)": show(s["cost"]),
+            "실질마진율": PENDING if s["margin_rate"] is None else f"{s['margin_rate']:.1%}",
+            "예상순이익(원/개)": show(s["profit"]),
+            "단순차익률_참고(비용미반영)": "" if s["gross_ref"] is None else f"{s['gross_ref']:.1%} (참고)",
+            "누락·확인필요": " / ".join(man["missing"]),
+            "근거": " / ".join([f"자동 {auto['auto']}점 (1차 {r['1차순위']}위)"] + man["why"]),
+        })
+
+    # 초도 수량: 사입 검토 후보(최종 확정 + 조건 충족) 중 최종 점수 상위 N개만, 공급가로 나눠 '제안'
+    buys = sorted([o for o in out if o["사입판정"].startswith("사입 검토 후보")], key=lambda o: -o["최종점수(/100)"])
+    buys = buys[:cfg["weekly_report"]["buy_review_top_n"]]
+    b = cfg["budget"]
+    for o in out:
+        if o in buys:
+            each = b["test_won"] // len(buys)
+            qty = int(each // o["공급가(원)"])
+            o["초도수량제안"] = (f"{qty}장 제안 (테스트 예산 {each:,}원 ÷ 공급가 {int(o['공급가(원)']):,}원, "
+                             f"컬러 최대 {b['max_colors_per_item']}개) — 대표 승인 전 확정 아님")
+        else:
+            o["초도수량제안"] = "제안 안 함 (" + ("사입 검토 상위 아님" if o["사입판정"].startswith("사입 검토 후보")
+                                              else "사입 검토 후보 아님") + ")"
+
+    order = sorted(out, key=lambda o: (o["최종점수(/100)"] == PENDING,
+                                      -(o["최종점수(/100)"] if o["최종점수(/100)"] != PENDING else 0), o["1차순위"]))
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    csv_path = REPORTS / f"{day}_최종.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=FINAL_COLS)
+        w.writeheader()
+        w.writerows(order)
+    md_path = REPORTS / f"{day}_최종.md"
+    md_path.write_text(render_final_md(day, cfg, order), encoding="utf-8")
+    confirmed = sum(o["최종점수(/100)"] != PENDING for o in out)
+    return {"total": len(out), "confirmed": confirmed, "buy": len(buys),
+            "aff": sum(o["제휴판정"].startswith("제휴") and "약함" not in o["제휴판정"] for o in out),
+            "csv": csv_path, "md": md_path}
+
+
+def render_final_md(day: str, cfg: dict, rows: list[dict]) -> str:
+    unknown_costs = [k for k, v in cfg["costs"].items() if v is None]
+    confirmed = [r for r in rows if r["최종점수(/100)"] != PENDING]
+    L = [f"# 상품 발굴 최종 평가 — {day}", "",
+         "- **자동 사입·자동 상품 등록 없음. 모든 구매와 비용 집행은 대표 승인 후 진행합니다.**",
+         "- 점수가 높아도 '사입 검토 후보'일 뿐 구매 승인이 아닙니다.",
+         f"- 최종 점수 확정 {len(confirmed)}개 / 전체 {len(rows)}개. 수동 입력이 비었거나 비용이 미확인인 상품은 '미확정'입니다.",
+         f"- 비용 설정: " + (f"미확인 {len(unknown_costs)}개 ({', '.join(unknown_costs)}) → 실질 마진율·순이익 계산하지 않음"
+                         if unknown_costs else "모두 입력됨"),
+         "- 단순 차익률 = (판매가 − 공급가) ÷ 판매가. 수수료·배송·포장·반품을 빼지 않은 **참고값**입니다.", "",
+         "## 상품별 결과", "",
+         "| 키워드 | 상품 ID | 자동 | 수동 | 최종 | 판정 | 사입 | 제휴 |",
+         "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for r in rows:
+        L.append(f"| {r['키워드']} | {r['product_id'] or '-'} | {r['자동점수(/45)']} | {r['수동점수(/55)']} | "
+                 f"{r['최종점수(/100)']} | {r['최종판정']} | {r['사입판정']} | {r['제휴판정']} |")
+    L += ["", "## 초도 수량 제안", ""]
+    props = [r for r in rows if r["초도수량제안"].endswith("확정 아님")]
+    L += [f"- **{r['키워드']}**: {r['초도수량제안']}" for r in props] or \
+         ["- 제안 없음. 사입 검토 후보가 확정되면(수동 입력 완료 + 비용 확인) 테스트 예산과 공급가로 계산해 제안합니다."]
+    L += ["", "## 상품별 근거와 입력 필요 항목", ""]
+    for r in rows:
+        L.append(f"- **{r['키워드']}** — {r['근거']}")
+        if r["단순차익률_참고(비용미반영)"]:
+            L.append(f"    - 단순 차익률 {r['단순차익률_참고(비용미반영)']}")
+        if r["누락·확인필요"]:
+            L.append(f"    - 입력 필요: {r['누락·확인필요']}")
+    L.append("")
+    return "\n".join(L)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="상품 발굴 점수 계산")
-    ap.add_argument("stage", choices=["first"], help="first = 1차 자동 점수 (final 은 작업 5에서 추가)")
+    ap.add_argument("stage", choices=["first", "final"], help="first = 1차 자동 점수 / final = 수동 입력 반영 최종 평가")
     ap.add_argument("--date", default=date.today().isoformat(), help="수집 날짜 YYYY-MM-DD (기본: 오늘)")
     args = ap.parse_args()
+
+    if args.stage == "final":
+        s = final(args.date)
+        print(f"[최종 평가 — {args.date}] 후보 {s['total']}개 중 최종 점수 확정 {s['confirmed']}개, "
+              f"사입 검토 후보 {s['buy']}개, 제휴 콘텐츠 후보 {s['aff']}개")
+        print(f"  보고서: {s['md'].relative_to(ROOT)}")
+        print(f"  표: {s['csv'].relative_to(ROOT)}")
+        print("  ※ 자동 사입 없음. 구매·비용 집행은 대표 승인 후 진행합니다.")
+        return
 
     s = first(args.date)
     print(f"[1차 완료 — {args.date}] 평가 {s['scored']}개, 평가 보류 {s['held']}개, 상위 후보 {s['top']}개 (최종 순위 아님)")
