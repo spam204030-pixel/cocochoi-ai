@@ -128,7 +128,7 @@ def build(day: str) -> dict:
     for r in first:
         r["_key"] = r["keyword_id"] or r["키워드"]
     scored = [r for r in first if r["상태"] == "평가 완료"]
-    held = [r for r in first if r["상태"] != "평가 완료"]
+    held = [r for r in first if r["상태"] == "평가 보류"]   # 정보형(블로그 주제)은 보류가 아님
     for r in scored:
         r["_auto"] = int(r["자동점수(/45)"])
     hist_today = {h["keyword_id"]: h for h in history if h["조사일"] == day}

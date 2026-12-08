@@ -13,6 +13,7 @@ first (1차): 자동 45점(검색 수요 20 + 구매 의도 10 + 경쟁 강도 1
   - 수동 입력 양식: data/product_discovery/manual_input.csv
       · 처음이면 새로 만들고, 이미 있으면 대표가 적은 줄은 한 글자도 건드리지 않고 새 후보 줄만 뒤에 추가
   - 1차 순위는 '후보 순위'일 뿐 최종 순위가 아니다. 최종(수동 55점 포함)은 final 단계에서 계산.
+  - 정보형 검색어(매는법·세탁·관리 등)는 상품 후보·수동 입력에서 빼고 '블로그 주제 후보'로 따로 보여준다
   - 검색량 증감률(history.csv)은 참고로만 표시하고 점수에는 넣지 않는다 (추세 점수는 2단계 데이터랩 연결 후)
 """
 import argparse
@@ -29,6 +30,7 @@ DATA = ROOT / "data" / "product_discovery"
 REPORTS = ROOT / "reports" / "product_discovery"
 UNKNOWN = "미확인"
 HOLD = "평가 보류"
+INFO = "블로그 주제(정보형)"
 
 MANUAL_COLS = ["keyword_id", "product_id", "키워드", "추가일",
                "판매가(원)", "공급가(원)", "판매가능주수", "소싱(입고리오더가능/입고만가능/불확실)",
@@ -98,10 +100,23 @@ def score_demand(row: dict, cfg: dict):
     return b["score"], f"검색 수요 {b['score']}점 (월 {int(v):,}회, {b['min']:,}회 이상 구간)"
 
 
+def strip_false(kw: str, word: str, false_matches: dict) -> str:
+    """속성어가 다른 단어 안에 우연히 들어간 부분을 지운다 (겨울장갑에서 '울'을 찾을 때 '겨울'을 지움)."""
+    for fm in false_matches.get(word, []):
+        kw = kw.replace(fm, "")
+    return kw
+
+
+def is_info(kw: str, cfg: dict) -> bool:
+    """방법을 찾는 정보형 검색어인지 (블로그 주제용으로 따로 모음)."""
+    return any(w in kw for w in (cfg.get("info_keywords") or {}).get("words", []))
+
+
 def score_intent(row: dict, cfg: dict):
     pi = cfg["purchase_intent"]
     kw = row["키워드"]
-    hits = [w for words in pi["attribute_words"].values() for w in words if w in kw]
+    hits = [w for words in pi["attribute_words"].values() for w in words
+            if w in strip_false(kw, w, pi.get("false_matches") or {})]
     attr = pi["attribute_word_score"] if hits else 0
     attr_why = f"속성어 {'·'.join(hits)} +{attr}" if hits else "속성어 없음 +0"
     ctr = num(row.get("모바일클릭률(%)"))
@@ -170,7 +185,7 @@ def first(day: str) -> dict:
             owner[k] = p["product_id"]
     missing_ids = 0
 
-    scored, held = [], []
+    scored, held, info = [], [], []
     for row in collected:
         kw = row["키워드"].replace(" ", "")
         kid = ids.get(kw, "")
@@ -181,7 +196,11 @@ def first(day: str) -> dict:
                "경쟁정도": row.get("경쟁정도", UNKNOWN), "모바일클릭률(%)": row.get("모바일클릭률(%)", UNKNOWN),
                "검색량증감률(%)_참고": h["증감률(%)"] if h else "이력 없음"}
         out.update(evaluate(row, cfg))
-        (held if out["상태"] == HOLD else scored).append(out)
+        if is_info(kw, cfg):
+            out["상태"], out["1차순위"], out["동점"] = INFO, INFO, ""
+            info.append(out)
+        else:
+            (held if out["상태"] == HOLD else scored).append(out)
 
     rank(scored)
     top = top_n(scored, cfg["first_round_top_n"])
@@ -192,11 +211,12 @@ def first(day: str) -> dict:
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=FIRST_COLS)
         w.writeheader()
-        w.writerows(scored + held)
-    md_path.write_text(render_md(day, cfg, top, scored, held), encoding="utf-8")
+        info.sort(key=lambda r: -(num(r["총검색량"]) or 0))
+        w.writerows(scored + held + info)
+    md_path.write_text(render_md(day, cfg, top, scored, held, info), encoding="utf-8")
 
     added, kept = update_manual(top, day)
-    return {"scored": len(scored), "held": len(held), "top": len(top), "csv": csv_path, "md": md_path,
+    return {"scored": len(scored), "held": len(held), "info": len(info), "top": len(top), "csv": csv_path, "md": md_path,
             "manual_added": added, "manual_kept": kept, "missing_ids": missing_ids}
 
 
@@ -223,7 +243,7 @@ def update_manual(top: list[dict], day: str):
     return len(new_rows), len(existing)
 
 
-def render_md(day: str, cfg: dict, top: list[dict], scored: list[dict], held: list[dict]) -> str:
+def render_md(day: str, cfg: dict, top: list[dict], scored: list[dict], held: list[dict], info: list[dict]) -> str:
     unknown_costs = [k for k, v in cfg["costs"].items() if v is None]
     L = [f"# 상품 발굴 1차 후보 — {day}", "",
          f"- 데이터: 실제 수집값 (`data/product_discovery/collected_{day}.csv`, 출처 네이버 검색광고 키워드도구, 조회일 {day})",
@@ -245,6 +265,15 @@ def render_md(day: str, cfg: dict, top: list[dict], scored: list[dict], held: li
     if held:
         L += ["", f"## 평가 보류 {len(held)}개 (미확인 값이 있어 순위에서 뺌, 0점 처리하지 않음)", ""]
         L += [f"- {r['키워드']}: {r['근거']}" for r in held]
+    if info:
+        n = (cfg.get("info_keywords") or {}).get("blog_top_n", 10)
+        L += ["", f"## 블로그 주제 후보 (정보형 {len(info)}개 — 상품 후보 순위에서는 제외)", "",
+              "| 키워드 | 월 검색량 | 경쟁정도 | 기준 키워드 |", "| --- | --- | --- | --- |"]
+        for r in info[:n]:
+            v = num(r["총검색량"])
+            L.append(f"| {r['키워드']} | {f'{int(v):,}' if v is not None else UNKNOWN} | {r['경쟁정도']} | {r['기준키워드']} |")
+        if len(info) > n:
+            L.append(f"- 나머지 {len(info) - n}개는 1차 CSV(상태 '{INFO}')에 있습니다.")
     L += ["", "## 다음 할 일", "",
           "`data/product_discovery/manual_input.csv` 에서 위 후보의 판매가·공급가·판매 가능 주 수·소싱·콘텐츠 체크를 채운 뒤 최종 단계를 실행합니다.", ""]
     return "\n".join(L)
@@ -483,7 +512,8 @@ def main() -> None:
         return
 
     s = first(args.date)
-    print(f"[1차 완료 — {args.date}] 평가 {s['scored']}개, 평가 보류 {s['held']}개, 상위 후보 {s['top']}개 (최종 순위 아님)")
+    print(f"[1차 완료 — {args.date}] 평가 {s['scored']}개, 평가 보류 {s['held']}개, 블로그 주제(정보형) {s['info']}개, "
+          f"상위 후보 {s['top']}개 (최종 순위 아님)")
     print(f"  보고서: {s['md'].relative_to(ROOT)}")
     print(f"  전체 점수표: {s['csv'].relative_to(ROOT)}")
     print(f"  수동 입력 양식: data/product_discovery/manual_input.csv (새 후보 {s['manual_added']}줄 추가, 기존 {s['manual_kept']}줄 그대로)")

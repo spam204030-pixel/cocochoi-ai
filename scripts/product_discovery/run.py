@@ -72,7 +72,8 @@ def summary_first(day: str) -> None:
     for r in scored:
         r["1차순위"] = int(r["1차순위"])
     top = score.top_n(sorted(scored, key=lambda r: r["1차순위"]), cfg["first_round_top_n"])
-    held = [r for r in rows if r["상태"] != "평가 완료"]
+    held = [r for r in rows if r["상태"] == score.HOLD]
+    info = [r for r in rows if r["상태"] == score.INFO]
     print(f"\n========== 1차 요약 ({day}) — 최종 순위 아님 ==========")
     print(f"상위 후보 {len(top)}개 (자동 45점 기준)")
     for r in top:
@@ -82,6 +83,9 @@ def summary_first(day: str) -> None:
     print(f"평가 보류 {len(held)}개 (미확인 값 — 0점 처리 안 함)" + (":" if held else ""))
     for r in held:
         print(f"  - {r['키워드']}: {r['근거']}")
+    if info:
+        print(f"블로그 주제 후보(정보형) {len(info)}개 — 상품 후보에서 제외, 보고서에 따로 정리: "
+              + ", ".join(r["키워드"] for r in info[:5]) + (" …" if len(info) > 5 else ""))
     print("다음: data/product_discovery/manual_input.csv 에 상위 후보의 판매가·공급가·판매가능주수·소싱·콘텐츠 체크를 입력한 뒤 /상품발굴 최종")
 
 

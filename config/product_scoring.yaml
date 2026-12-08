@@ -60,6 +60,9 @@ search_demand_bands:
 # 구매 의도: 구체 속성어 포함 점수 + 모바일 광고 클릭률 점수 (최대 10)
 purchase_intent:
   attribute_word_score: 5
+  # 속성어가 다른 단어 안에 우연히 들어간 경우는 속성어로 치지 않는다 (예: 겨울장갑의 '울')
+  false_matches:
+    울: [겨울, 울산, 울진, 울릉]
   attribute_words:
     # 니트·패딩·롱은 상품 종류 이름(니트베스트·패딩베스트·롱베스트)에 들어가 의도 신호가 아니므로 제외 (2026-12-08 대표 승인)
     material: [캐시미어, 울, 기모, 퍼, 가죽, 스웨이드, 앙고라, 알파카, 양털, 무스탕, 덕다운, 구스, 극세사]
@@ -70,6 +73,11 @@ purchase_intent:
     - { min: 1.5, score: 5 }
     - { min: 0.5, score: 3 }
     - { min: 0,   score: 1 }
+
+# 정보형 키워드(방법을 찾는 검색): 상품 후보 순위·manual_input 에서는 빼고 '블로그 주제 후보'로 따로 모은다
+info_keywords:
+  words: [매는법, 하는법, 방법, 세탁, 관리, 보관, 손질, 뜻, 차이, 고르는법, 고르기]
+  blog_top_n: 10             # 1차 보고서에 보여줄 블로그 주제 후보 수 (CSV 에는 전부)
 
 # 경쟁 강도: 검색광고 API 의 compIdx
 competition_scores:
