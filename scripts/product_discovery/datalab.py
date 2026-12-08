@@ -161,22 +161,24 @@ def summarize(ser: list[tuple[date, float]], end: date, last_year: date, cfg: di
             "작년대비(%)": pct(r, l), "작년최고주": peak, "데이터주수": len(done)}
 
 
-def run(day_s: str) -> dict:
-    full = s.load_config()
-    cfg = full["datalab"]
+def require_keys() -> None:
     cid, secret = keys()
     if not (cid and secret):
         sys.exit("[오류] .env 에 NAVER_HUB_CLIENT_ID / NAVER_HUB_CLIENT_SECRET 가 필요합니다 "
                  "(네이버 클라우드 콘솔 → NAVER API HUB → 검색어 트렌드).")
+
+
+def collect(day_s: str, tg: list[dict], cfg: dict) -> dict:
+    """키워드 목록을 조회해 주별 이력에 누적하고 {키워드: 시리즈} 를 돌려준다.
+    같은 날 같은 기간이면 저장본을 쓰므로 datalab.py·daily.py 가 하루에 같이 돌아도 API 는 한 번만 부른다."""
+    require_keys()
     day = date.fromisoformat(day_s)
     start, end, last_year = window(day, cfg)
-    tg = targets(day_s, cfg)
     raw_dir = s.DATA / "raw_trend" / day_s
     print(f"[데이터랩] {len(tg)}개 키워드 · 기간 {start} ~ {end} (주 단위, 작년 같은 날짜 {last_year})")
-
     hist_path = s.DATA / "trend_history.csv"
     done = {(h["수집일"], h["keyword_id"] or h["키워드"], h["주시작일"]) for h in s.read_csv(hist_path)}
-    new_rows, summary = [], []
+    new_rows, out = [], {}
     for i, r in enumerate(tg, 1):
         kw = r["키워드"]
         print(f"  ({i}/{len(tg)}) {kw}")
@@ -185,6 +187,7 @@ def run(day_s: str) -> dict:
         except StopError as e:
             log_error(f"중단: {e}")
             sys.exit(f"[오류] 데이터랩 {e}")
+        out[kw] = ser
         key = r.get("keyword_id") or kw
         for p, v in ser:
             k = (day_s, key, p.isoformat())
@@ -194,13 +197,6 @@ def run(day_s: str) -> dict:
             new_rows.append({"수집일": day_s, "keyword_id": r.get("keyword_id", ""), "키워드": kw, "주시작일": p.isoformat(),
                              "비율": v, "구간": "최근1년" if p >= day - timedelta(days=364) else "작년같은시기이전",
                              "완료주": "Y" if p + timedelta(days=6) <= end else "N(진행 중)"})
-        sm = summarize(ser, end, last_year, cfg) if ser else {}
-        ok = bool(ser) and sm.get("최근4주평균") is not None
-        summary.append({"수집일": day_s, "keyword_id": r.get("keyword_id", ""), "product_id": r.get("product_id", ""),
-                        "키워드": kw, **{c: (sm.get(c) if sm.get(c) is not None else UNKNOWN) for c in SUM_COLS[4:11]},
-                        "상태": "정상" if ok else UNKNOWN,
-                        "참고": "검색 추이는 참고용 — 상품 점수에 미반영" if ok else "데이터랩 값 없음 또는 기간 부족"})
-
     if new_rows:
         is_new = not hist_path.exists()
         with open(hist_path, "a", newline="", encoding="utf-8-sig") as f:
@@ -208,6 +204,26 @@ def run(day_s: str) -> dict:
             if is_new:
                 w.writeheader()
             w.writerows(new_rows)
+    return {"series": out, "added": len(new_rows), "start": start, "end": end, "last_year": last_year}
+
+
+def run(day_s: str) -> dict:
+    full = s.load_config()
+    cfg = full["datalab"]
+    require_keys()
+    tg = targets(day_s, cfg)
+    col = collect(day_s, tg, cfg)
+    end, last_year = col["end"], col["last_year"]
+    summary = []
+    for r in tg:
+        kw = r["키워드"]
+        ser = col["series"].get(kw, [])
+        sm = summarize(ser, end, last_year, cfg) if ser else {}
+        ok = bool(ser) and sm.get("최근4주평균") is not None
+        summary.append({"수집일": day_s, "keyword_id": r.get("keyword_id", ""), "product_id": r.get("product_id", ""),
+                        "키워드": kw, **{c: (sm.get(c) if sm.get(c) is not None else UNKNOWN) for c in SUM_COLS[4:11]},
+                        "상태": "정상" if ok else UNKNOWN,
+                        "참고": "검색 추이는 참고용 — 상품 점수에 미반영" if ok else "데이터랩 값 없음 또는 기간 부족"})
 
     out_dir = s.REPORTS / "trend"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -219,7 +235,7 @@ def run(day_s: str) -> dict:
         w = csv.DictWriter(f, fieldnames=SUM_COLS)
         w.writeheader()
         w.writerows(summary)
-    return {"targets": len(tg), "added": len(new_rows), "summary": summary, "path": path}
+    return {"targets": len(tg), "added": col["added"], "summary": summary, "path": path}
 
 
 def main() -> None:
