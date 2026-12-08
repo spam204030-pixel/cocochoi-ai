@@ -187,3 +187,20 @@ datalab:
   sleep_seconds: 0.5
   max_retries: 3
   compare_weeks: 4           # 최근 4주 vs 직전 4주, 최근 4주 vs 작년 같은 4주
+
+# ------------------------------------------------------------------ 2단계: 판매 가능 주 수 추정 (2026-12-08 대표 승인 규칙)
+# 판매 기간 10점의 '입력값'만 채운다. 구간(season_bands)과 배점은 그대로. 대표 입력값이 있으면 대표 입력 우선.
+season_estimate:
+  start_ratio: 0.5           # 정점의 50% 이상으로 2주 연속 → 시즌 시작
+  start_consecutive: 2
+  end_ratio: 0.4             # 정점 이후 40% 미만이 3주 연속 → 시즌 종료 (2주 안에 회복하면 일시 하락)
+  end_consecutive: 3
+  peak_window_weeks: [-12, 26]   # 작년 같은 날짜 기준 정점을 찾는 구간 (주)
+  off_season_ratio: 0.5      # 작년 이맘때 정점이 연중 최고의 50% 미만이면 '비시즌' → 0주
+  non_seasonal_ratio: 0.6    # 1년 이동평균 최저/최고 ≥ 60% → '상시'
+  non_seasonal_score_weeks: 8    # 상시는 점수 계산에만 '8주 이상' 구간 적용 (8주 확정이 아님)
+  min_completed_weeks: 52    # 완료 주가 이보다 적으면 미확인
+  max_zero_share: 0.3        # 값이 0인 주가 30% 이상이면 미확인
+  prep_weeks_default: 1      # 소싱 방식 미확인 시 '기본값' 1주 (보고서에 기본값 사용 표시)
+  prep_weeks_domestic: 1     # 국내 도매 즉시 출고
+  prep_input_required: [중국도매, 주문제작]   # 이 방식은 sourcing_plan.csv 에 준비기간(주) 입력 필요
