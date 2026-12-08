@@ -5,7 +5,8 @@
     uv run --no-project --with-requirements scripts/product_discovery/requirements.txt python scripts/product_discovery/run.py 최종
     ... run.py 최종 --date 2026-12-08        # 특정 조사일로 최종 평가
 
-1차  : ① 키워드 수집(collect) → ② 조사 이력 누적(history) → ③ 자동 45점 평가·1차 보고서(score first) → 요약
+1차  : ① 키워드 수집(collect) → ② 조사 이력 누적(history) → ③ 자동 45점 평가·1차 보고서(score first)
+       → ④ 블로그 콘텐츠 후보(content, 상품 순위와 별개) → 요약
 최종 : ① 1차 평가 확인 → ② manual_input.csv 입력 상태 확인 → ③ 최종 100점 평가(score final) → 요약
        · 네이버 API 를 다시 부르지 않는다 (이미 수집·기록된 데이터만 사용)
 
@@ -57,11 +58,13 @@ def read_csv(path: Path | None) -> list[dict]:
 
 
 def run_first() -> None:
-    total = 3
+    total = 4
     step(1, total, "네이버 키워드 수집", [str(HERE / "collect.py")])
     step(2, total, "조사 이력 누적", [str(HERE / "history.py")])
     out = step(3, total, "자동 45점 평가·1차 보고서", [str(HERE / "score.py"), "first"])
     day = re.search(r"1차 완료 — (\d{4}-\d{2}-\d{2})", out).group(1)
+    # 4단계는 상품 순위와 별개. 상품 쪽 파일은 읽기만 한다
+    step(4, total, "블로그 콘텐츠 후보 정리", [str(HERE / "content.py"), "--date", day])
     summary_first(day)
 
 
@@ -84,8 +87,7 @@ def summary_first(day: str) -> None:
     for r in held:
         print(f"  - {r['키워드']}: {r['근거']}")
     if info:
-        print(f"블로그 주제 후보(정보형) {len(info)}개 — 상품 후보에서 제외, 보고서에 따로 정리: "
-              + ", ".join(r["키워드"] for r in info[:5]) + (" …" if len(info) > 5 else ""))
+        print(f"정보형 {len(info)}개는 상품 후보에서 제외 → 블로그 콘텐츠 후보로 정리 (reports/product_discovery/content/)")
     print("다음: data/product_discovery/manual_input.csv 에 상위 후보의 판매가·공급가·판매가능주수·소싱·콘텐츠 체크를 입력한 뒤 /상품발굴 최종")
 
 
