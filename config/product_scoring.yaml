@@ -1,0 +1,120 @@
+# 코코초이 상품 발굴 — 점수 기준 설정
+# 기준 문서: docs/product_discovery/00_지시문_최종기준.md, 01_1단계_설계안.md
+# 코드 수정 없이 이 파일의 숫자만 바꿔 기준을 조정한다.
+# 값이 null 인 항목은 대표가 아직 정하지 않은 값 → 보고서에 '미확인'으로 표시한다.
+
+version: 1
+
+# ------------------------------------------------------------------ 운영 조건
+budget:
+  total_won: 300000          # 초기 자금
+  test_won: 150000           # 초도 테스트 예산
+  reorder_reserve_won: 150000  # 리오더 예비금
+  max_colors_per_item: 2     # 초도 사입 시 컬러 최대 개수
+  # 우선 테스트 상품이 여러 개면 test_won 을 개수만큼 똑같이 나눈다
+
+# ------------------------------------------------------------------ 실질 마진 계산용 비용
+# 실질 마진 = 판매가 − 공급가 − 수수료 − 배송비 − 포장비 − 반품·불량 비용
+# 대표가 값을 정하기 전까지 null(미확인). 하나라도 null 이면 마진율은 '미확인'.
+costs:
+  platform_fee_rate: null    # 판매 수수료율 (예: 0.055 = 5.5%)
+  shipping_won: null         # 1건당 배송비 (판매자 부담분)
+  packaging_won: null        # 1건당 포장비
+  return_defect_rate: null   # 반품·불량 비용률 (판매가 대비, 예: 0.05 = 5%)
+
+# ------------------------------------------------------------------ 키워드 수집
+collect:
+  related_per_keyword: 5     # 입력 키워드 1개당 추가할 연관 키워드 수
+  max_total_keywords: 100    # 입력 + 연관 키워드 전체 상한
+  batch_size: 5              # API 1회 호출당 키워드 수 (검색광고 API 제한)
+  sleep_seconds: 1.0         # 호출 사이 쉬는 시간
+  max_retries: 3             # 실패 시 재시도 횟수
+  less_than_10_as: 5         # 검색량 "< 10" 은 5로 계산
+
+# ------------------------------------------------------------------ 점수 항목 (합계 100)
+# auto = API 로 자동 계산 / manual = 대표 입력값으로 계산
+weights:
+  search_demand: 20          # 검색 수요·상승 추세 (auto)
+  purchase_intent: 10        # 구매 의도 (auto)
+  competition: 15            # 경쟁 강도 (auto)
+  margin: 20                 # 예상 마진 (manual)
+  season: 10                 # 시즌·판매 가능 기간 (manual, 2단계부터 auto)
+  sourcing: 10               # 소싱·리오더 용이성 (manual)
+  content: 15                # 콘텐츠 제작 가능성 (manual)
+
+auto_max: 45                 # 1차 점수 만점 = 검색 수요 + 구매 의도 + 경쟁 강도
+first_round_top_n: 10        # 1차에서 수동 확인할 상위 개수
+
+# 검색 수요: 월간 총검색량(PC+모바일) 구간. 위에서부터 처음 맞는 구간의 점수.
+search_demand_bands:
+  - { min: 30000, score: 20 }
+  - { min: 10000, score: 16 }
+  - { min: 3000,  score: 12 }
+  - { min: 1000,  score: 8 }
+  - { min: 0,     score: 4 }
+
+# 구매 의도: 구체 속성어 포함 점수 + 모바일 광고 클릭률 점수 (최대 10)
+purchase_intent:
+  attribute_word_score: 5
+  attribute_words:
+    material: [캐시미어, 울, 기모, 퍼, 가죽, 스웨이드, 니트, 앙고라, 알파카, 양털, 무스탕, 덕다운, 구스, 패딩, 극세사]
+    function: [터치, 방한, 방수, 보온, 경량, 발열, 스마트폰, 리버시블, 와이드, 롱]
+    use: [출근, 데일리, 여행, 골프, 운전, 하객, 캠핑, 등산, 오피스]
+    gift: [선물, 선물용, 크리스마스, 세트, 포장]
+  mobile_ctr_bands:          # 단위: % (API 의 monthlyAveMobileCtr 값 그대로)
+    - { min: 1.5, score: 5 }
+    - { min: 0.5, score: 3 }
+    - { min: 0,   score: 1 }
+
+# 경쟁 강도: 검색광고 API 의 compIdx
+competition_scores:
+  낮음: 15
+  중간: 9
+  높음: 4
+
+# 예상 마진: 실질 마진율 구간
+margin_bands:
+  - { min: 0.50, score: 20 }
+  - { min: 0.40, score: 15 }
+  - { min: 0.30, score: 10 }
+  - { min: 0,    score: 0 }
+
+# 판매 기간: 검색이 꺾이기 전까지 남은 주 수 (1단계는 대표 입력)
+season_bands:
+  - { min_weeks: 4, score: 10 }
+  - { min_weeks: 2, score: 6 }
+  - { min_weeks: 0, score: 2 }
+
+# 소싱·리오더: manual_input.csv 의 sourcing 칸 값
+sourcing_scores:
+  입고리오더가능: 10         # 1주 안에 입고하고 리오더 가능
+  입고만가능: 5
+  불확실: 0
+
+# 콘텐츠: 체크 1개당 5점 (manual_input.csv 에 Y/N)
+content_checks:
+  score_per_check: 5
+  checks:
+    coordi_3plus: 코디 3가지 이상 가능
+    one_shorts: 쇼츠 한 편으로 설명 가능
+    gift_or_season: 선물이나 시즌 이슈와 연결
+
+# ------------------------------------------------------------------ 판정
+verdict_bands:
+  - { min: 80, label: 우선 테스트 }
+  - { min: 70, label: 추가 조사 }
+  - { min: 60, label: 보류 }
+  - { min: 0,  label: 제외 }
+
+route_rules:
+  buy_candidate:             # 사입 후보
+    margin_plus_sourcing_min: 20
+  affiliate_candidate:       # 제휴 콘텐츠 후보 (쿠팡파트너스·쇼핑커넥트)
+    demand_plus_intent_min: 22
+    margin_below: 10         # 또는
+    sourcing_below: 5
+
+# ------------------------------------------------------------------ 주간 보고서
+weekly_report:
+  promising_top_n: 5         # 유망 상품 TOP 5
+  buy_review_top_n: 2        # 사입 검토 TOP 1~2
