@@ -123,3 +123,7 @@ route_rules:
 weekly_report:
   promising_top_n: 5         # 유망 상품 TOP 5
   buy_review_top_n: 2        # 사입 검토 TOP 1~2
+  promising_min_auto: 23     # 유망 TOP 5 최소 자동 점수(45점의 절반). 못 넘으면 TOP 5를 억지로 채우지 않음
+  affiliate_top_n: 5         # 제휴 콘텐츠 우선 후보 최대 개수
+  rise_threshold_pct: 10     # 지난 조사 대비 이 % 이상 늘면 '검색 수요 상승'
+  section_max_rows: 5        # 1장 보고서를 위해 섹션당 최대 줄 수
