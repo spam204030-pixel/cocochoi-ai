@@ -176,3 +176,14 @@ weekly_report:
   affiliate_top_n: 5         # 제휴 콘텐츠 우선 후보 최대 개수
   rise_threshold_pct: 10     # 지난 조사 대비 이 % 이상 늘면 '검색 수요 상승'
   section_max_rows: 5        # 1장 보고서를 위해 섹션당 최대 줄 수
+
+# ------------------------------------------------------------------ 2단계: 데이터랩 검색 추이 (점수에는 넣지 않고 보고서에 따로 표시 — 2026-12-08 대표 결정)
+datalab:
+  endpoint: https://naverapihub.apigw.ntruss.com/search-trend/v1/search   # NAVER API HUB 검색어 트렌드 (POST)
+  # 키는 .env 에만: NAVER_HUB_CLIENT_ID, NAVER_HUB_CLIENT_SECRET
+  max_keywords: 30           # 한 번에 조회할 최대 키워드 수 (입력 키워드 + 1차 상위 후보)
+  extra_weeks_before_last_year: 8   # 작년 같은 시기 '직전' 비교용으로 더 가져올 주 수
+  time_unit: week
+  sleep_seconds: 0.5
+  max_retries: 3
+  compare_weeks: 4           # 최근 4주 vs 직전 4주, 최근 4주 vs 작년 같은 4주
