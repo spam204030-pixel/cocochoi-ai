@@ -165,6 +165,7 @@ def main() -> None:
         print(f"[일일 점검 — {args.date}] 오늘 보고서가 이미 있어 새로 만들지 않았습니다 (API 호출 없음)")
     else:
         print(f"[일일 점검 — {args.date}] 검색 관심도 변화 (판매량 아님)")
+        print(f"  점검 대상 {len(r['all'])}개")
         if not r["rows"]:
             print(f"  {NO_CHANGE_LINE}")
         for x in r["rows"]:
