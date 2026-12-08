@@ -16,6 +16,7 @@
 """
 import argparse
 import csv
+import os
 import re
 import subprocess
 import sys
@@ -36,7 +37,10 @@ class StepFailed(Exception):
 
 def step(no: int, total: int, name: str, args: list[str]) -> str:
     print(f"\n[{no}/{total}] {name} …", flush=True)
-    p = subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    # 윈도우는 기본 출력 인코딩이 cp949 라 한글이 깨지거나 읽다가 멈춘다 → 하위 단계는 UTF-8 로 출력하게 고정
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    p = subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", env=env)
     out = (p.stdout or "") + (p.stderr or "")
     print(out.rstrip())
     if p.returncode != 0:
@@ -144,6 +148,12 @@ def summary_final(day: str) -> None:
 
 
 def main() -> None:
+    # 요약 출력도 윈도우 콘솔에서 한글이 깨지지 않게
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description="/상품발굴 실행")
     ap.add_argument("mode", choices=["1차", "최종"])
     ap.add_argument("--date", help="최종 평가할 조사일 YYYY-MM-DD (기본: 1차 결과가 있는 가장 최근 날짜)")
