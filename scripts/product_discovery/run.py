@@ -100,10 +100,12 @@ def manual_status(day: str) -> tuple[list[dict], dict]:
         r["1차순위"] = int(r["1차순위"])
     top = score.top_n(sorted(scored, key=lambda r: r["1차순위"]), cfg["first_round_top_n"])
     manual = {(m.get("keyword_id") or m.get("키워드")): m for m in read_csv(DATA / "manual_input.csv")}
+    estimates = score.load_season_estimates(day)
     status = {}
     for r in top:
-        m = manual.get(r["keyword_id"] or r["키워드"])
-        status[r["키워드"]] = score.parse_manual(m, cfg)["missing"] if m else ["manual_input.csv 에 줄 없음"]
+        k = r["keyword_id"] or r["키워드"]
+        m = manual.get(k)
+        status[r["키워드"]] = score.parse_manual(m, cfg, estimates.get(k))["missing"] if m else ["manual_input.csv 에 줄 없음"]
         # 비용 미확인 안내는 상품별 입력 문제가 아니므로 여기서는 뺀다
         status[r["키워드"]] = [x for x in status[r["키워드"]] if not x.startswith("비용 미확인")]
     return top, status

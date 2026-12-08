@@ -317,13 +317,36 @@ def render_md(day: str, cfg: dict, top: list[dict], scored: list[dict], held: li
 FINAL_COLS = ["keyword_id", "product_id", "키워드", "1차순위", "자동점수(/45)",
               "마진(/20)", "판매기간(/10)", "소싱(/10)", "콘텐츠(/15)", "수동점수(/55)", "최종점수(/100)", "최종판정",
               "사입판정", "제휴판정", "초도수량제안", "판매가(원)", "공급가(원)", "실질마진율", "예상순이익(원/개)",
-              "단순차익률_참고(비용미반영)", "누락·확인필요", "근거"]
+              "단순차익률_참고(비용미반영)", "누락·확인필요", "근거", "판매기간출처", "추정판매가능주수"]
 PENDING = "미확정"
 YES, NO = {"Y", "O", "예"}, {"N", "X", "아니오"}
 
 
-def parse_manual(m: dict | None, cfg: dict) -> dict:
-    """수동 입력 한 줄을 읽어 항목별 점수(또는 None)와 누락 목록을 만든다."""
+def load_season_estimates(day: str) -> dict:
+    """키워드 ID → 그 날짜까지의 가장 최근 판매 가능 주 수 추정 (season.py 결과, 읽기만)."""
+    est = {}
+    for e in read_csv(DATA / "season_estimates.csv"):
+        if e["조사일"] <= day:
+            k = e["keyword_id"] or e["키워드"]
+            if k not in est or e["조사일"] >= est[k]["조사일"]:
+                est[k] = e
+    return est
+
+
+def season_display(e: dict | None) -> str:
+    if not e:
+        return "추정 없음"
+    v = e["추정판매가능주수"]
+    if v == "상시":
+        return f"상시 (점수는 {e['점수용구간']})"
+    if v.isdigit():
+        return f"{v}주 (준비 기간: {e['준비기간근거']})"
+    return f"미확인 ({e['근거']})"
+
+
+def parse_manual(m: dict | None, cfg: dict, est: dict | None = None) -> dict:
+    """수동 입력 한 줄을 읽어 항목별 점수(또는 None)와 누락 목록을 만든다.
+    판매 가능 주 수: 대표 입력값 우선 → 없으면 시스템 추정값(season.py) → 둘 다 없으면 입력 필요."""
     miss, why, out = [], [], {}
     m = m or {}
 
@@ -337,13 +360,21 @@ def parse_manual(m: dict | None, cfg: dict) -> dict:
     out["price"], out["cost"] = money("판매가(원)"), money("공급가(원)")
 
     weeks = num(m.get("판매가능주수"))
-    if weeks is None or weeks < 0:
-        miss.append("판매가능주수 입력 필요")
-        out["season"] = None
-    else:
+    out["season_est"] = season_display(est)
+    est_w = num((est or {}).get("점수용주수"))
+    if weeks is not None and weeks >= 0:
         b = band_score(weeks, cfg["season_bands"], "min_weeks")
+        out["season"], out["season_src"] = b["score"], "대표 입력"
+        why.append(f"판매 기간 {b['score']}점 ({weeks:g}주, 대표 입력)")
+    elif est_w is not None:
+        b = band_score(est_w, cfg["season_bands"], "min_weeks")
+        always = est.get("추정판매가능주수") == "상시"
         out["season"] = b["score"]
-        why.append(f"판매 기간 {b['score']}점 ({weeks:g}주)")
+        out["season_src"] = "추정 (" + ("상시 — 8주 이상 구간 적용" if always else est.get("준비기간근거", "")) + ")"
+        why.append(f"판매 기간 {b['score']}점 (" + ("상시, 추정" if always else f"{est_w:g}주, 추정") + ")")
+    else:
+        miss.append("판매가능주수 입력 필요" + (" (추정 미확인)" if est else ""))
+        out["season"], out["season_src"] = None, "없음"
 
     src_col = "소싱(입고리오더가능/입고만가능/불확실)"
     src = (m.get(src_col) or "").replace(" ", "")
@@ -436,12 +467,13 @@ def final(day: str) -> dict:
     manual = {}
     for m in read_csv(DATA / "manual_input.csv"):
         manual[m.get("keyword_id") or m.get("키워드")] = m
+    estimates = load_season_estimates(day)
 
     out = []
     for r in cands:
         auto = {"auto": r["자동점수(/45)"], "demand": int(r["검색수요(/20)"]), "intent": int(r["구매의도(/10)"])}
         m = manual.get(r["keyword_id"] or r["키워드"])
-        man = parse_manual(m, cfg)
+        man = parse_manual(m, cfg, estimates.get(r["keyword_id"] or r["키워드"]))
         if m is None:
             man["missing"].insert(0, "manual_input.csv 에 줄 없음")
         j = judge(auto, man, cfg)
@@ -461,6 +493,7 @@ def final(day: str) -> dict:
             "단순차익률_참고(비용미반영)": "" if s["gross_ref"] is None else f"{s['gross_ref']:.1%} (참고)",
             "누락·확인필요": " / ".join(man["missing"]),
             "근거": " / ".join([f"자동 {auto['auto']}점 (1차 {r['1차순위']}위)"] + man["why"]),
+            "판매기간출처": s["season_src"], "추정판매가능주수": s["season_est"],
         })
 
     # 초도 수량: 사입 검토 후보(최종 확정 + 조건 충족) 중 최종 점수 상위 N개만, 공급가로 나눠 '제안'
